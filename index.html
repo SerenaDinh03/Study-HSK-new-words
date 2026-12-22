@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7fc">
+  <meta name="color-scheme" content="light">
+  <title>Hanly · Luyện từ vựng HSK</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="assets/vocabulary.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#luyen-tap" aria-label="Hanly · Luyện tập">
+        <span class="brand-mark" data-icon="book"></span>
+        <span>Hanly<small>TỪ VỰNG TIẾNG TRUNG</small></span>
+      </a>
+      <nav class="navigation" aria-label="Điều hướng chính">
+        <a href="#luyen-tap" data-page="luyen-tap"><span data-icon="cards"></span>Luyện tập</a>
+        <a href="#thong-ke" data-page="thong-ke"><span data-icon="chart"></span>Thống kê</a>
+        <a href="#tu-hay-sai" data-page="tu-hay-sai"><span data-icon="repeat"></span>Từ hay sai</a>
+      </nav>
+      <div class="save-state" id="save-state" role="status"><i></i><span>Lưu trên trình duyệt</span></div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <div class="hero-badge"><span data-icon="sparkles"></span> BỘ TỪ VỰNG HSK 3.0</div>
+        <h1 id="page-title">Luyện từ vựng HSK</h1>
+        <p>Ghi nhớ từ mới theo cấp độ và ôn lại những từ bạn hay sai.</p>
+      </div>
+      <img src="assets/flashcards.webp" alt="" class="hero-art" width="720" height="480">
+    </section>
+
+    <section class="level-section" aria-labelledby="level-title">
+      <div class="section-heading">
+        <h2 id="level-title">Cấp độ HSK</h2>
+        <span class="muted" id="total-words"></span>
+      </div>
+      <div class="level-grid" id="levels" role="group" aria-label="Chọn cấp độ HSK"></div>
+    </section>
+
+    <section id="practice-view" class="workspace" aria-label="Luyện tập từ vựng">
+      <article class="panel practice">
+        <div class="practice-header">
+          <div class="practice-heading">
+            <span class="feature-icon lavender" data-icon="cards"></span>
+            <div>
+              <h2 id="practice-title">Luyện tập</h2>
+              <div class="muted card-meta"><span id="practice-level"></span><span id="words-left"></span></div>
+            </div>
+          </div>
+          <div class="choice">
+            <span data-icon="switch"></span>
+            <select id="direction" aria-label="Chiều luyện tập">
+              <option value="vi">Việt → Trung</option>
+              <option value="zh">Trung → Việt</option>
+            </select>
+          </div>
+        </div>
+        <div class="progress-line" id="practice-progress" role="progressbar" aria-label="Tiến độ luyện tập" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+
+        <div id="question-area">
+          <div class="prompt" id="prompt">
+            <span class="prompt-label" id="prompt-label">NGHĨA TIẾNG VIỆT</span>
+            <div class="prompt-word" id="prompt-word"></div>
+            <div class="prompt-type" id="prompt-type" hidden></div>
+          </div>
+          <form id="answer-form" novalidate>
+            <label class="answer-label" for="answer">Câu trả lời của bạn</label>
+            <div class="answer-row">
+              <div class="input-wrap">
+                <input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="Nhập chữ Hán hoặc Pinyin…" aria-describedby="keyboard-tip">
+                <kbd aria-hidden="true">↵</kbd>
+              </div>
+              <button class="primary" id="submit-answer" type="submit"><span>Kiểm tra</span><span data-icon="arrow"></span></button>
+            </div>
+            <div class="practice-actions">
+              <button type="button" class="quiet-button" id="hint" aria-expanded="false" aria-controls="message"><span data-icon="bulb"></span>Gợi ý</button>
+              <button type="button" class="quiet-button skip" id="skip"><span data-icon="skip"></span>Bỏ qua</button>
+              <span id="keyboard-tip" class="keyboard-tip">Nhấn <kbd>Enter</kbd> để kiểm tra</span>
+            </div>
+          </form>
+          <div id="message" class="answer-message" role="status" aria-live="polite" hidden></div>
+        </div>
+
+        <div class="practice-empty" id="practice-empty" hidden>
+          <span class="feature-icon mint" data-icon="check"></span>
+          <h3 id="empty-title"></h3>
+          <p id="empty-description" class="muted"></p>
+          <button class="primary" id="restart" type="button"><span data-icon="repeat"></span><span></span></button>
+        </div>
+      </article>
+
+      <aside class="sidebar" aria-label="Tiến độ và hàng đợi">
+        <section class="panel side-panel">
+          <div class="side-header">
+            <span class="feature-icon lavender" data-icon="chart"></span>
+            <div><h2>Tiến độ của bạn</h2><p class="muted" id="summary-level"></p></div>
+          </div>
+          <div class="metric-grid">
+            <div class="metric mint"><span data-icon="check"></span><strong id="mastered-count">0</strong><small>Đã thuộc</small></div>
+            <div class="metric peach"><span data-icon="repeat"></span><strong id="review-count">0</strong><small>Cần ôn</small></div>
+            <div class="metric lavender"><span data-icon="target"></span><strong id="accuracy">—</strong><small>Chính xác</small></div>
+          </div>
+          <a href="#thong-ke" class="inline-link">Xem thống kê <span data-icon="arrow"></span></a>
+        </section>
+
+        <section class="panel side-panel queue-panel">
+          <div class="side-header">
+            <span class="feature-icon peach" data-icon="queue"></span>
+            <div><h2>Hàng đợi ôn lại</h2><p class="muted">Từ trả lời sai sẽ quay lại sau.</p></div>
+            <span id="queue-count" class="count-pill">0</span>
+          </div>
+          <div class="queue-content" id="queue-content"></div>
+          <a href="#tu-hay-sai" id="queue-link" class="inline-link" hidden>Xem từ hay sai <span data-icon="arrow"></span></a>
+        </section>
+      </aside>
+    </section>
+
+    <section id="statistics-view" class="panel secondary-view" aria-labelledby="statistics-title" hidden>
+      <div class="side-header">
+        <span class="feature-icon lavender" data-icon="chart"></span>
+        <div><h2 id="statistics-title">Thống kê học tập</h2><p class="muted" id="statistics-level"></p></div>
+      </div>
+      <div class="statistics-grid" id="statistics-metrics"></div>
+      <div class="stat-caption"><strong>Đã thuộc theo cấp độ</strong><span class="muted">Từ được tính là đã thuộc khi lần trả lời gần nhất đúng.</span></div>
+      <div id="statistics-levels"></div>
+    </section>
+
+    <section id="mistakes-view" class="panel secondary-view" aria-labelledby="mistakes-title" hidden>
+      <div class="side-header">
+        <span class="feature-icon peach" data-icon="repeat"></span>
+        <div><h2 id="mistakes-title">Từ hay sai</h2><p class="muted" id="mistakes-level"></p></div>
+        <button class="primary" id="review-words" type="button" hidden><span data-icon="repeat"></span>Ôn các từ hay sai</button>
+      </div>
+      <div id="mistakes-list"></div>
+    </section>
+
+    <footer class="footer"><span>Hanly · HSK 3.0</span><span>Nguồn từ vựng từ bảng Excel của bạn</span></footer>
+    <noscript>Hãy bật JavaScript trong trình duyệt để luyện từ vựng.</noscript>
+  </main>
+</body>
+</html>
