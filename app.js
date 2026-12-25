@@ -21,7 +21,8 @@ const iconPaths = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/>',
   upload: '<path d="M12 21V9m-5 5 5-5 5 5M4 3h16"/>',
   flip: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5m5 4a9 9 0 0 1-15 6.7L3 16m0 5v-5h5"/>',
-  question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6m0 3.5h.01"/>'
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6m0 3.5h.01"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M7 16h10"/>'
 };
 
 function icon(name) {
@@ -76,13 +77,20 @@ const maxBox = intervals.length - 1;
 const masteredBox = 4;
 
 const modes = ["flash", "choice", "type"];
-const sizes = [10, 20, 30];
+/** zh: chữ Hán → nghĩa · py: chữ Hán → pinyin · vi: nghĩa → chữ Hán */
+const directions = ["zh", "py", "vi"];
+const sizes = [10, 20, 30, 0]; // 0 = không giới hạn
 const storageKey = "hanly-hsk3-v2";
 const legacyStorageKey = "hanly-hsk3-v1";
 
 function defaultState() {
-  return { version: 2, level: levels[0], direction: "zh", mode: "flash", size: 20, autoplay: true, levels: {}, session: null };
+  return {
+    version: 2, level: levels[0], direction: "zh", mode: "flash", size: 20,
+    autoplay: true, strictTones: false, levels: {}, session: null
+  };
 }
+
+const sessionLimit = () => state.size || Infinity;
 
 function sanitizeRecord(raw, day) {
   if (!raw || typeof raw !== "object") return null;
@@ -122,11 +130,12 @@ function sanitizeState(raw) {
   const day = today();
   const clean = defaultState();
   if (levels.includes(String(raw.level))) clean.level = String(raw.level);
-  if (raw.direction === "vi" || raw.direction === "zh") clean.direction = raw.direction;
+  if (directions.includes(raw.direction)) clean.direction = raw.direction;
   if (modes.includes(raw.mode)) clean.mode = raw.mode;
   else if (!("version" in raw)) clean.mode = "type"; // Bản cũ chỉ có kiểu gõ đáp án.
   if (sizes.includes(raw.size)) clean.size = raw.size;
   if (typeof raw.autoplay === "boolean") clean.autoplay = raw.autoplay;
+  if (typeof raw.strictTones === "boolean") clean.strictTones = raw.strictTones;
 
   for (const level of levels) {
     const records = raw.levels[level]?.records;
@@ -239,15 +248,16 @@ function grade(level, id, correct) {
 
 function planDailySession() {
   const all = records();
-  const reviews = dueIds().slice(0, state.size);
+  const limit = sessionLimit();
+  const reviews = dueIds().slice(0, limit);
   const fresh = shuffle(dataset[state.level].filter((word) => !all[word.id]).map((word) => word.id))
-    .slice(0, state.size - reviews.length);
+    .slice(0, limit - reviews.length);
   let early = [];
   if (!reviews.length && !fresh.length) {
     // Không còn từ mới và chưa có từ đến hạn: cho ôn sớm những từ sắp đến hạn nhất.
     early = Object.entries(all)
       .sort(([, a], [, b]) => a.due - b.due || a.box - b.box)
-      .slice(0, state.size)
+      .slice(0, limit)
       .map(([id]) => Number(id));
   }
   return { reviews, fresh, early };
@@ -359,22 +369,80 @@ function matchesAnswer(value, word) {
   });
 }
 
+/* ---------- Chấm pinyin ----------
+   So sánh hai phần riêng biệt: phần chữ (bỏ dấu) và dãy thanh điệu.
+   Thanh điệu lấy từ dấu (àihào) hoặc từ số (ai4hao4); 0 và 5 là thanh nhẹ.
+   Không cần tách âm tiết vì chỉ so thứ tự các thanh. */
+
+const toneMarks = { "\u0304": "1", "\u0301": "2", "\u030C": "3", "\u0300": "4" };
+
+function parsePinyin(value) {
+  const decomposed = value.toLowerCase().normalize("NFD").replace(/u\u0308|u:/g, "v");
+  let letters = "";
+  let tones = "";
+  let hasTone = false;
+  for (const char of decomposed) {
+    if (char >= "a" && char <= "z") letters += char;
+    else if (toneMarks[char]) { tones += toneMarks[char]; hasTone = true; }
+    else if (char >= "1" && char <= "4") { tones += char; hasTone = true; }
+    else if (char === "0" || char === "5") hasTone = true;
+  }
+  return { letters, tones, hasTone };
+}
+
+/** "yǒu(yì)xiē" chấp nhận cả "yǒuyìxiē" lẫn "yǒuxiē". */
+function pinyinVariants(pinyin) {
+  return [...new Set([pinyin.replace(/\(([^()]*)\)/g, "$1"), pinyin.replace(/\([^()]*\)/g, "")])];
+}
+
+function checkPinyin(value, pinyin) {
+  const input = parsePinyin(value);
+  if (!input.letters) return { correct: false };
+  const variants = pinyinVariants(pinyin).map(parsePinyin);
+  const expected = variants.find((item) => item.letters === input.letters);
+  if (!expected) {
+    const withoutUmlaut = (letters) => letters.replace(/v/g, "u");
+    return variants.some((item) => item.letters.includes("v") && withoutUmlaut(item.letters) === withoutUmlaut(input.letters))
+      ? { correct: false, note: "Chú ý chữ ü: gõ là v hoặc u: (vd: nv3, lv4)." }
+      : { correct: false };
+  }
+  if (!input.hasTone) {
+    return state.strictTones
+      ? { correct: false, note: "Đúng phần chữ nhưng chưa gõ thanh điệu." }
+      : { correct: true, note: "Đúng phần chữ. Gõ thêm số thanh điệu (vd: hao3) để kiểm tra cả thanh." };
+  }
+  return input.tones === expected.tones
+    ? { correct: true }
+    : { correct: false, note: "Đúng phần chữ nhưng sai thanh điệu." };
+}
+
+function checkTyped(value, word) {
+  return state.direction === "py" ? checkPinyin(value, word.pinyin) : { correct: matchesAnswer(value, word) };
+}
+
 /* ---------- Trắc nghiệm ---------- */
 
 function makeChoices(level, word) {
-  const chinesePrompt = state.direction === "zh";
   const meaningKey = (item) => stripVietnamese(item.meaning);
+  const optionKey = {
+    zh: meaningKey,
+    py: (item) => item.pinyin.toLowerCase(),
+    vi: (item) => item.hanzi
+  }[state.direction];
   const answerHanzi = new Set([word.hanzi, ...word.answers]);
-  const used = new Set([chinesePrompt ? meaningKey(word) : word.hanzi]);
+  const used = new Set([optionKey(word)]);
   const picks = [];
   const pool = dataset[level];
-  const sameType = word.type ? pool.filter((item) => item.type === word.type) : [];
+  // Hỏi pinyin thì ưu tiên từ cùng số chữ, để các lựa chọn trông giống nhau.
+  const similar = state.direction === "py"
+    ? pool.filter((item) => Array.from(item.hanzi).length === Array.from(word.hanzi).length)
+    : word.type ? pool.filter((item) => item.type === word.type) : [];
 
-  for (const source of [shuffle([...sameType]), shuffle([...pool])]) {
+  for (const source of [shuffle([...similar]), shuffle([...pool])]) {
     for (const item of source) {
       if (picks.length === 3) break;
       if (item.id === word.id || answerHanzi.has(item.hanzi) || meaningKey(item) === meaningKey(word)) continue;
-      const key = chinesePrompt ? meaningKey(item) : item.hanzi;
+      const key = optionKey(item);
       if (used.has(key)) continue;
       used.add(key);
       picks.push(item);
@@ -395,10 +463,15 @@ const pages = new Map([
 let page = practicePage;
 
 /** phase: intro | question | answered */
-let card = { id: null, phase: "question", result: null, typed: "", choices: null, chosen: null, hint: false, spoken: false };
+let card = newCard(null);
+
+function newCard(id) {
+  return { id, phase: "question", result: null, typed: "", note: "", choices: null, chosen: null, hint: false, spoken: false, fresh: true, timer: 0 };
+}
 
 function resetCard(id = state.session?.queue[0] ?? null) {
-  card = { id, phase: "question", result: null, typed: "", choices: null, chosen: null, hint: false, spoken: false };
+  clearTimeout(card.timer);
+  card = newCard(id);
 }
 
 function sessionWord() {
@@ -409,12 +482,22 @@ function sessionWord() {
 
 function needsIntro(word) {
   const session = state.session;
-  return state.mode !== "flash" && !records(session.level)[word.id] && !session.introduced.includes(word.id);
+  // Chỉ trắc nghiệm mới giới thiệu từ mới trước; kiểu gõ đáp án là để tự kiểm tra.
+  return state.mode === "choice" && !records(session.level)[word.id] && !session.introduced.includes(word.id);
 }
+
+const autoAdvanceDelay = { choice: 900, type: 700 };
 
 function answer(correct, extra = {}) {
   Object.assign(card, { phase: "answered", result: correct, spoken: false }, extra);
   renderSession();
+  if (correct && autoAdvanceDelay[state.mode]) {
+    // Trả lời đúng thì tự sang câu tiếp, không cần bấm Tiếp tục.
+    const current = card;
+    card.timer = setTimeout(() => {
+      if (card === current && card.phase === "answered" && card.result) advance(true);
+    }, autoAdvanceDelay[state.mode] + (card.note ? 1300 : 0));
+  }
 }
 
 /** Áp dụng kết quả cho từ hiện tại và chuyển sang từ tiếp theo. */
@@ -463,6 +546,9 @@ function renderSetup() {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) input.checked = input.value === value;
   }
   element("autoplay").checked = state.autoplay;
+  element("strict-tones").checked = state.strictTones;
+  element("strict-toggle").hidden = !(state.mode === "type" && state.direction === "py");
+  element("quick-pinyin").hidden = state.mode === "type" && state.direction === "py";
   element("autoplay").closest(".toggle").hidden = !speech.supported;
   renderVoiceNote();
 
@@ -474,14 +560,17 @@ function renderSetup() {
   element("start-session").disabled = !plan.length;
 }
 
+const hanziPrompt = () => state.direction !== "vi";
+
 function promptBlock(word, { label, showType = true, isNew = false } = {}) {
-  const chinesePrompt = state.direction === "zh";
-  const value = chinesePrompt ? word.hanzi : word.meaning;
+  const chinese = hanziPrompt();
+  const value = chinese ? word.hanzi : word.meaning;
+  const defaultLabel = { zh: "CHỮ HÁN · NGHĨA LÀ GÌ?", py: "CHỮ HÁN · PINYIN LÀ GÌ?", vi: "NGHĨA TIẾNG VIỆT" }[state.direction];
   return `<div class="prompt">
-    <div class="prompt-top"><span class="prompt-label">${label ?? (chinesePrompt ? "CHỮ HÁN" : "NGHĨA TIẾNG VIỆT")}</span>${isNew ? '<span class="badge new">Từ mới</span>' : ""}</div>
-    <div class="prompt-word" lang="${chinesePrompt ? "zh-Hans" : "vi"}">${escapeHtml(value)}</div>
+    <div class="prompt-top"><span class="prompt-label">${label ?? defaultLabel}</span>${isNew ? '<span class="badge new">Từ mới</span>' : ""}</div>
+    <div class="prompt-word" lang="${chinese ? "zh-Hans" : "vi"}">${escapeHtml(value)}</div>
     ${showType && word.type ? `<div class="prompt-type">${escapeHtml(word.type)}</div>` : ""}
-    ${chinesePrompt ? audioButton(word, "prompt-audio") : ""}
+    ${state.direction === "zh" ? audioButton(word, "prompt-audio") : ""}
   </div>`;
 }
 
@@ -495,10 +584,15 @@ function revealBlock(word, label) {
   </div>`;
 }
 
-function feedbackBlock() {
-  if (card.result) return `<div class="answer-message" data-kind="correct">${icon("check")}<span>Chính xác!</span></div>`;
-  const typed = card.typed ? ` Bạn trả lời: <strong>${escapeHtml(card.typed)}</strong>.` : "";
-  return `<div class="answer-message" data-kind="wrong">${icon("x")}<span>Chưa đúng.${typed} Từ này sẽ được hỏi lại trong buổi học.</span></div>`;
+function feedbackBlock(word) {
+  const note = card.note ? ` ${escapeHtml(card.note)}` : "";
+  const answerText = state.direction === "py"
+    ? ` Đáp án: <strong>${escapeHtml(word.pinyin)}</strong>.` : "";
+  if (card.result) {
+    return `<div class="answer-message" data-kind="correct">${icon("check")}<span>Chính xác!${note}</span></div>`;
+  }
+  const typed = card.typed ? ` Bạn gõ: <strong>${escapeHtml(card.typed)}</strong>.` : "";
+  return `<div class="answer-message" data-kind="wrong">${icon("x")}<span>Chưa đúng.${typed}${answerText}${note} Từ này sẽ được hỏi lại trong buổi học.</span></div>`;
 }
 
 function continueButton(label = "Tiếp tục") {
@@ -506,42 +600,103 @@ function continueButton(label = "Tiếp tục") {
 }
 
 function choiceButtons(word) {
-  const chinesePrompt = state.direction === "zh";
   card.choices ??= makeChoices(state.session.level, word);
   const answered = card.phase === "answered";
   return `<div class="choices" role="group" aria-label="Các lựa chọn">${card.choices.map((option, index) => {
     let status = "";
     if (answered && option.id === word.id) status = "correct";
     else if (answered && option.id === card.chosen) status = "wrong";
-    const label = chinesePrompt
-      ? `<span class="choice-text">${escapeHtml(option.meaning)}</span>`
-      : `<span class="choice-text" lang="zh-Hans">${escapeHtml(option.hanzi)}</span>${answered ? `<small>${escapeHtml(option.pinyin)}</small>` : ""}`;
+    let label;
+    if (state.direction === "zh") {
+      label = `<span class="choice-text">${escapeHtml(option.meaning)}</span>`;
+    } else if (state.direction === "py") {
+      label = `<span class="choice-text pinyin">${escapeHtml(option.pinyin)}</span>${answered ? `<small lang="zh-Hans">${escapeHtml(option.hanzi)}</small>` : ""}`;
+    } else {
+      label = `<span class="choice-text" lang="zh-Hans">${escapeHtml(option.hanzi)}</span>${answered ? `<small>${escapeHtml(option.pinyin)}</small>` : ""}`;
+    }
     return `<button type="button" class="choice-option ${status}" data-choice="${option.id}" ${answered ? "disabled" : ""}><kbd>${index + 1}</kbd>${label}</button>`;
   }).join("")}</div>`;
 }
 
-function typeForm(word) {
-  const chinesePrompt = state.direction === "zh";
-  const hintTarget = chinesePrompt ? word.meaning : word.pinyin;
-  const hint = card.hint
-    ? `<div class="answer-message" data-kind="hint">${icon("bulb")}<span>Bắt đầu bằng <strong>${escapeHtml(Array.from(hintTarget)[0])}</strong> · ${Array.from(hintTarget).length} ký tự</span></div>`
-    : "";
-  return `<form id="answer-form" class="answer-form" novalidate>
-    <label class="answer-label" for="answer">${chinesePrompt ? "Nghĩa tiếng Việt" : "Chữ Hán hoặc pinyin"}</label>
-    <div class="answer-row">
-      <div class="input-wrap">
-        <input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="${chinesePrompt ? "Nhập nghĩa tiếng Việt…" : "Nhập chữ Hán hoặc pinyin (không cần dấu)…"}">
-        <kbd aria-hidden="true">↵</kbd>
+/* Kiểu gõ đáp án giữ nguyên ô nhập giữa các câu (chỉ cập nhật nội dung),
+   để con trỏ không mất và bàn phím điện thoại không bị đóng. */
+
+const typeCopy = {
+  zh: { label: "Nghĩa tiếng Việt", placeholder: "Nhập nghĩa tiếng Việt…" },
+  py: { label: "Pinyin: có dấu, số thanh điệu hoặc không dấu", placeholder: "vd: àihào · ai4hao4 · aihao" },
+  vi: { label: "Chữ Hán hoặc pinyin", placeholder: "Nhập chữ Hán hoặc pinyin (không cần dấu)…" }
+};
+
+function typeCardSkeleton() {
+  return `<div class="type-card">
+    <div class="type-prompt"></div>
+    <form id="answer-form" class="answer-form" novalidate>
+      <label class="answer-label" for="answer"></label>
+      <div class="answer-row">
+        <div class="input-wrap">
+          <input id="answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+          <kbd aria-hidden="true">↵</kbd>
+        </div>
+        <button class="primary" type="submit" id="answer-submit"></button>
       </div>
-      <button class="primary" type="submit"><span>Kiểm tra</span>${icon("arrow")}</button>
-    </div>
-    <div class="practice-actions">
-      <button type="button" class="quiet-button" data-action="hint" aria-pressed="${card.hint}">${icon("bulb")}Gợi ý</button>
-      <button type="button" class="quiet-button skip" data-action="unknown">${icon("question")}Không biết</button>
-    </div>
-    <p class="answer-error" id="answer-error" role="alert" hidden>Hãy nhập câu trả lời.</p>
-    ${hint}
-  </form>`;
+      <div class="practice-actions">
+        <button type="button" class="quiet-button" data-action="hint">${icon("bulb")}Gợi ý</button>
+        <button type="button" class="quiet-button skip" data-action="unknown">${icon("question")}Không biết</button>
+        <span class="keyboard-tip" id="type-tip"></span>
+      </div>
+      <p class="answer-error" id="answer-error" role="alert" hidden>Hãy nhập câu trả lời.</p>
+    </form>
+    <div class="type-feedback" aria-live="polite"></div>
+  </div>`;
+}
+
+function hintBlock(word) {
+  if (!card.hint) return "";
+  let content;
+  if (state.direction === "py") {
+    content = `Nghĩa: <strong>${escapeHtml(word.meaning)}</strong> · bắt đầu bằng <strong>${escapeHtml(parsePinyin(word.pinyin).letters[0] ?? "")}</strong>`;
+  } else {
+    const target = state.direction === "zh" ? word.meaning : word.pinyin;
+    content = `Bắt đầu bằng <strong>${escapeHtml(Array.from(target)[0])}</strong> · ${Array.from(target).length} ký tự`;
+  }
+  return `<div class="answer-message" data-kind="hint">${icon("bulb")}<span>${content}</span></div>`;
+}
+
+function renderTypeCard(container, word, isNew) {
+  let root = container.querySelector(".type-card");
+  if (!root) {
+    container.innerHTML = typeCardSkeleton();
+    root = container.querySelector(".type-card");
+  }
+  const answered = card.phase === "answered";
+  const copy = typeCopy[state.direction];
+  const input = element("answer");
+
+  root.querySelector(".type-prompt").innerHTML = promptBlock(word, { isNew, showType: !answered });
+  root.querySelector(".answer-label").textContent = copy.label;
+  input.placeholder = copy.placeholder;
+  if (card.fresh) {
+    input.value = "";
+    card.fresh = false;
+  }
+  input.readOnly = answered;
+  input.setAttribute("aria-invalid", answered && !card.result ? "true" : "false");
+  root.dataset.result = answered ? (card.result ? "correct" : "wrong") : "";
+  element("answer-error").hidden = true;
+  element("answer-submit").innerHTML = `<span>${answered ? "Tiếp tục" : "Kiểm tra"}</span>${icon("arrow")}`;
+  for (const button of root.querySelectorAll(".practice-actions button")) button.hidden = answered;
+  root.querySelector("[data-action='hint']").setAttribute("aria-pressed", String(card.hint));
+  element("type-tip").innerHTML = answered
+    ? (card.result ? "Tự chuyển câu…" : "Nhấn <kbd>Enter</kbd> để tiếp tục")
+    : "Nhấn <kbd>Enter</kbd> để kiểm tra";
+
+  const override = answered && !card.result
+    ? '<div class="card-actions"><button class="secondary-button" type="button" data-action="override">Tôi trả lời đúng mà</button></div>' : "";
+  root.querySelector(".type-feedback").innerHTML = answered
+    ? `${feedbackBlock(word)}${revealBlock(word)}${override}`
+    : hintBlock(word);
+
+  if (page === practicePage && document.activeElement !== input) input.focus({ preventScroll: true });
 }
 
 function renderCard() {
@@ -553,54 +708,50 @@ function renderCard() {
   let speakNow = false;
 
   if (card.phase === "question" && needsIntro(word)) card.phase = "intro";
-
-  if (card.phase === "intro") {
-    html = `${revealBlock(word, "TỪ MỚI · HÃY GHI NHỚ")}
-      <div class="card-actions">${continueButton("Đã xem, kiểm tra tôi")}</div>`;
-    speakNow = true;
-  } else if (state.mode === "flash") {
-    if (card.phase === "question") {
-      html = `${promptBlock(word, { isNew })}
-        <div class="card-actions"><button class="primary large" type="button" data-action="flip">${icon("flip")}<span>Lật thẻ</span></button></div>
-        <p class="keyboard-tip">Nhấn <kbd>Space</kbd> để lật thẻ</p>`;
-      speakNow = state.direction === "zh";
-    } else {
-      html = `${promptBlock(word, { isNew, showType: false })}${revealBlock(word)}
-        <div class="card-actions grade">
-          <button class="grade-button again" type="button" data-grade="0"><kbd>1</kbd>Chưa nhớ</button>
-          <button class="grade-button good" type="button" data-grade="1"><kbd>2</kbd>Nhớ rồi</button>
-        </div>`;
-      speakNow = true;
-    }
-  } else if (state.mode === "choice") {
-    html = `${promptBlock(word, { isNew })}${choiceButtons(word)}`;
-    if (card.phase === "answered") {
-      html += `${feedbackBlock()}${revealBlock(word)}<div class="card-actions">${continueButton()}</div>`;
-      speakNow = true;
-    } else {
-      html += '<p class="keyboard-tip">Nhấn phím <kbd>1</kbd>–<kbd>4</kbd> để chọn</p>';
-      speakNow = state.direction === "zh";
-    }
-  } else if (card.phase === "question") {
-    html = `${promptBlock(word, { isNew })}${typeForm(word)}`;
-    speakNow = state.direction === "zh";
-  } else {
-    const override = card.result ? "" : '<button class="secondary-button" type="button" data-action="override">Tôi trả lời đúng mà</button>';
-    html = `${promptBlock(word, { isNew, showType: false })}${feedbackBlock()}${revealBlock(word)}
-      <div class="card-actions">${override}${continueButton()}</div>`;
-    speakNow = true;
-  }
-
   container.dataset.phase = card.phase;
-  container.innerHTML = html;
+
+  if (state.mode === "type" && card.phase !== "intro") {
+    renderTypeCard(container, word, isNew);
+    speakNow = card.phase === "answered" || state.direction === "zh";
+  } else {
+    if (card.phase === "intro") {
+      html = `${revealBlock(word, "TỪ MỚI · HÃY GHI NHỚ")}
+        <div class="card-actions">${continueButton("Đã xem, kiểm tra tôi")}</div>`;
+      speakNow = true;
+    } else if (state.mode === "flash") {
+      if (card.phase === "question") {
+        html = `${promptBlock(word, { isNew })}
+          <div class="card-actions"><button class="primary large" type="button" data-action="flip">${icon("flip")}<span>Lật thẻ</span></button></div>
+          <p class="keyboard-tip">Nhấn <kbd>Space</kbd> để lật thẻ</p>`;
+        speakNow = state.direction === "zh";
+      } else {
+        html = `${promptBlock(word, { isNew, showType: false })}${revealBlock(word)}
+          <div class="card-actions grade">
+            <button class="grade-button again" type="button" data-grade="0"><kbd>1</kbd>Chưa nhớ</button>
+            <button class="grade-button good" type="button" data-grade="1"><kbd>2</kbd>Nhớ rồi</button>
+          </div>`;
+        speakNow = true;
+      }
+    } else {
+      html = `${promptBlock(word, { isNew })}${choiceButtons(word)}`;
+      if (card.phase === "answered") {
+        const next = card.result ? '<p class="keyboard-tip">Tự chuyển câu…</p>' : `<div class="card-actions">${continueButton()}</div>`;
+        html += `${feedbackBlock(word)}${revealBlock(word)}${next}`;
+        speakNow = true;
+      } else {
+        html += '<p class="keyboard-tip">Nhấn phím <kbd>1</kbd>–<kbd>4</kbd> để chọn</p>';
+        speakNow = state.direction === "zh";
+      }
+    }
+    container.innerHTML = html;
+    const focusTarget = container.querySelector("[data-action='continue'], [data-action='flip']");
+    if (page === practicePage) focusTarget?.focus({ preventScroll: true });
+  }
 
   if (speakNow && state.autoplay && !card.spoken) {
     card.spoken = true;
     speak(word.hanzi);
   }
-
-  const focusTarget = container.querySelector("#answer") ?? container.querySelector("[data-action='continue'], [data-action='flip']");
-  if (page === practicePage) focusTarget?.focus({ preventScroll: true });
 }
 
 function renderSession() {
@@ -825,15 +976,21 @@ element("levels").addEventListener("click", (event) => {
 element("session-setup").addEventListener("change", (event) => {
   const { name, value } = event.target;
   if (name === "mode" && modes.includes(value)) state.mode = value;
-  else if (name === "direction") state.direction = value;
+  else if (name === "direction" && directions.includes(value)) state.direction = value;
   else if (name === "size") state.size = Number(value);
   else if (event.target.id === "autoplay") state.autoplay = event.target.checked;
+  else if (event.target.id === "strict-tones") state.strictTones = event.target.checked;
   else return;
   save();
   renderSetup();
 });
 
 element("start-session").addEventListener("click", startDailySession);
+element("quick-pinyin").addEventListener("click", () => {
+  state.mode = "type";
+  state.direction = "py";
+  startDailySession();
+});
 
 element("end-session").addEventListener("click", () => {
   state.session.queue = [];
@@ -880,20 +1037,24 @@ element("card").addEventListener("click", (event) => {
     const chosen = Number(target.dataset.choice);
     answer(chosen === word.id, { chosen });
   } else if (action === "hint") {
-    const typed = element("answer").value;
     card.hint = !card.hint;
     renderSession();
-    element("answer").value = typed;
   } else if (action === "unknown") {
     answer(false, { typed: "" });
   } else if (action === "override") {
     card.result = true;
+    card.note = "";
     renderSession();
   }
 });
 
 element("card").addEventListener("submit", (event) => {
   event.preventDefault();
+  // Ở bước xem đáp án, Enter trong ô nhập nghĩa là "Tiếp tục".
+  if (card.phase === "answered") {
+    advance(card.result);
+    return;
+  }
   const input = element("answer");
   const value = input.value.trim();
   if (!value) {
@@ -902,7 +1063,8 @@ element("card").addEventListener("submit", (event) => {
     input.focus();
     return;
   }
-  answer(matchesAnswer(value, sessionWord()), { typed: value });
+  const { correct, note = "" } = checkTyped(value, sessionWord());
+  answer(correct, { typed: value, note });
 });
 
 element("card").addEventListener("keydown", (event) => {

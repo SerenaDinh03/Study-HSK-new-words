@@ -72,14 +72,15 @@
               <div class="segmented" id="mode-options">
                 <label><input type="radio" name="mode" value="flash"><span><b>Flashcard</b><small>Lật thẻ, tự chấm</small></span></label>
                 <label><input type="radio" name="mode" value="choice"><span><b>Trắc nghiệm</b><small>Chọn 1 trong 4</small></span></label>
-                <label><input type="radio" name="mode" value="type"><span><b>Gõ đáp án</b><small>Chữ Hán, pinyin, nghĩa</small></span></label>
+                <label><input type="radio" name="mode" value="type"><span><b>Gõ đáp án</b><small>Gõ pinyin, chữ Hán hoặc nghĩa</small></span></label>
               </div>
             </fieldset>
             <fieldset class="setting">
               <legend>Chiều hỏi</legend>
               <div class="segmented compact" id="direction-options">
-                <label><input type="radio" name="direction" value="zh"><span><b>Trung → Việt</b></span></label>
-                <label><input type="radio" name="direction" value="vi"><span><b>Việt → Trung</b></span></label>
+                <label><input type="radio" name="direction" value="zh"><span><b>Chữ Hán → Nghĩa</b></span></label>
+                <label><input type="radio" name="direction" value="py"><span><b>Chữ Hán → Pinyin</b></span></label>
+                <label><input type="radio" name="direction" value="vi"><span><b>Nghĩa → Chữ Hán</b></span></label>
               </div>
             </fieldset>
             <fieldset class="setting">
@@ -88,15 +89,20 @@
                 <label><input type="radio" name="size" value="10"><span><b>10</b></span></label>
                 <label><input type="radio" name="size" value="20"><span><b>20</b></span></label>
                 <label><input type="radio" name="size" value="30"><span><b>30</b></span></label>
+                <label><input type="radio" name="size" value="0"><span><b>Tất cả</b></span></label>
               </div>
             </fieldset>
+            <label class="toggle" id="strict-toggle"><input type="checkbox" id="strict-tones"><span>Bắt buộc đúng thanh điệu (gõ dấu hoặc số, vd: hao3)</span></label>
             <label class="toggle"><input type="checkbox" id="autoplay"><span>Tự động phát âm</span></label>
             <p class="muted voice-note" id="voice-note" hidden></p>
           </div>
 
           <div class="setup-footer">
             <p class="muted" id="session-plan"></p>
-            <button class="primary large" id="start-session" type="button"><span data-icon="arrow"></span><span>Bắt đầu học</span></button>
+            <div class="setup-buttons">
+              <button class="secondary-button large" id="quick-pinyin" type="button"><span data-icon="keyboard"></span>Kiểm tra pinyin nhanh</button>
+              <button class="primary large" id="start-session" type="button"><span data-icon="arrow"></span><span>Bắt đầu học</span></button>
+            </div>
           </div>
         </div>
 

@@ -5,12 +5,15 @@ Web học từ vựng tiếng Trung HSK 1–5 (4.545 từ, theo chuẩn HSK 3.0)
 
 ## Tính năng
 
-- **Buổi học hằng ngày**: mỗi buổi 10/20/30 từ. Ưu tiên các từ đến hạn ôn, sau đó thêm từ mới.
+- **Buổi học hằng ngày**: mỗi buổi 10/20/30 từ hoặc cả cấp. Ưu tiên các từ đến hạn ôn, sau đó thêm từ mới.
 - **Lặp lại ngắt quãng (Leitner)**: trả lời đúng thì từ được hẹn ôn lại sau 1 → 3 → 7 → 14 → 30 ngày. Trả lời sai thì phải ôn lại từ đầu.
   Một từ được tính là *đã thuộc* khi khoảng cách giữa hai lần ôn đạt từ 14 ngày trở lên.
-- **3 kiểu luyện tập**: Flashcard (lật thẻ, tự chấm), Trắc nghiệm 4 đáp án, Gõ đáp án (chữ Hán, pinyin có hoặc không dấu, hoặc nghĩa tiếng Việt).
-- **Hai chiều hỏi**: Trung → Việt và Việt → Trung.
-- **Giới thiệu từ mới** trước khi kiểm tra, ở kiểu Trắc nghiệm và Gõ đáp án.
+- **3 kiểu luyện tập**: Flashcard (lật thẻ, tự chấm), Trắc nghiệm 4 đáp án, Gõ đáp án.
+- **3 chiều hỏi**: Chữ Hán → Nghĩa, Chữ Hán → Pinyin, Nghĩa → Chữ Hán.
+- **Kiểm tra pinyin nhanh**: hiện chữ Hán, gõ pinyin theo một trong ba cách: có dấu (`àihào`), số thanh điệu (`ai4hao4`) hoặc không dấu (`aihao`).
+  Nếu gõ thanh điệu thì thanh phải đúng. Có tùy chọn bắt buộc gõ thanh điệu. Chữ ü gõ là `v` (vd: `nv3`).
+  Trả lời đúng thì tự sang câu tiếp. Trả lời sai thì nhấn `Enter` để đi tiếp.
+- **Giới thiệu từ mới** trước khi hỏi, ở kiểu Trắc nghiệm.
 - **Phát âm** bằng giọng đọc tiếng Trung có sẵn trong trình duyệt (Web Speech API).
 - **Danh sách từ vựng**: tìm theo chữ Hán, pinyin hoặc nghĩa, và lọc theo trạng thái học.
 - **Thống kê**, **Từ hay sai**, **Sao lưu / khôi phục** tiến độ bằng file JSON.

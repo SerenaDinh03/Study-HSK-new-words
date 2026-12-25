@@ -356,3 +356,23 @@ kbd { font-family: inherit; font-size: 10px; border: 1px solid #e9e4f0; backgrou
   .word-filters { flex-direction: column; }
   .card-actions .primary, .card-actions .secondary-button { flex: 1; }
 }
+
+/* ---------- Kiểm tra pinyin ---------- */
+.setup-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.secondary-button.large { min-height: 50px; padding-inline: 18px; font-size: 14px; border-radius: 12px; }
+.type-card { display: grid; gap: 14px; }
+.type-feedback { display: grid; gap: 14px; }
+.type-feedback:empty { display: none; }
+.type-card[data-result="correct"] .input-wrap input { border-color: #8fcda6; background: #f4fbf6; box-shadow: 0 0 0 3px #dcf2e4; }
+.type-card[data-result="wrong"] .input-wrap input { border-color: #eab096; background: #fff8f4; box-shadow: 0 0 0 3px #ffe6d8; }
+.type-card .practice-actions .keyboard-tip { margin-left: auto; }
+.choice-option .choice-text.pinyin { font-size: 18px; font-weight: 700; }
+@media (max-width: 700px) {
+  .setup-buttons { width: 100%; }
+  .setup-buttons > button { flex: 1; }
+}
+.type-card[data-result="correct"] .practice-actions, .type-card[data-result="wrong"] .practice-actions { min-height: 0; margin-top: 8px; }
+@media (max-width: 470px) {
+  .type-card[data-result="correct"] .practice-actions, .type-card[data-result="wrong"] .practice-actions { display: none; }
+  .type-card .prompt { min-height: 104px; }
+}
